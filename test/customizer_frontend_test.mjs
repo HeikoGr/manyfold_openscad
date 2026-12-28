@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {CustomizerApp, CustomizerState, validateParameter} from "../app/assets/manyfold_openscad/customizer.mjs";
-import {parseSTL} from "../app/assets/manyfold_openscad/preview.mjs";
+import {MeshPreview, parseSTL} from "../app/assets/manyfold_openscad/preview.mjs";
 
 const parameters = [
   {name: "width", label: "Box width", group: "Dimensions", type: "number", default: 100, min: 50, max: 200, step: 5},
@@ -130,4 +130,27 @@ test("preview rejects corrupt, nonfinite, empty and excessive meshes", () => {
   assert.throws(() => parseSTL(new TextEncoder().encode("random text")), /invalid_mesh/);
   assert.throws(() => parseSTL(binaryTriangle([Infinity, 0, 0, 0, 1, 0, 0, 0, 1])), /invalid_mesh/);
   assert.throws(() => parseSTL(binaryTriangle([0, 0, 0, 0, 1, 0, 0, 0, 1]), 0), /preview_too_large/);
+});
+
+test("preview shows the nearer surface whatever the triangle order", () => {
+  const front = [-10, -10, -10, 10, -10, -10, 0, -10, 10];
+  const back = [-10, 10, -10, 10, 10, -10, 0, 30, 10];
+  const centerPixel = (triangles) => {
+    let image;
+    const context = {
+      clearRect() {}, putImageData(value) { image = value; },
+      createImageData: (width, height) => ({data: new Uint8ClampedArray(width * height * 4)}),
+    };
+    const canvas = {clientWidth: 100, clientHeight: 100, getContext: () => context, addEventListener() {}, removeEventListener() {}};
+    const preview = new MeshPreview(canvas);
+    preview.yaw = 0; preview.pitch = 0;
+    preview.mesh = {vertices: new Float32Array(triangles.flat()), bounds: {min: [-10, -10, -10], max: [10, 30, 10]}};
+    preview.draw();
+    return [...image.data.slice((canvas.height / 2 * canvas.width + canvas.width / 2) * 4).slice(0, 4)];
+  };
+  const expected = centerPixel([front]);
+  assert.equal(expected[3], 255);
+  assert.notDeepEqual(centerPixel([back]), expected);
+  assert.deepEqual(centerPixel([front, back]), expected);
+  assert.deepEqual(centerPixel([back, front]), expected);
 });

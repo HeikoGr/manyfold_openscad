@@ -67,40 +67,63 @@ export class MeshPreview {
     this.resizeObserver?.observe(canvas);
   }
 
-  setMesh(stl) { this.mesh = parseSTL(stl); this.zoom = 1; this.draw(); return this.mesh; }
+  setMesh(stl) { this.mesh = parseSTL(stl); this.draw(); return this.mesh; }
   clear() { this.mesh = null; this.context.clearRect(0, 0, this.canvas.width, this.canvas.height); }
   draw() {
     const {canvas, context, mesh} = this;
-    const width = canvas.clientWidth || 640, height = canvas.clientHeight || 420;
-    const ratio = globalThis.devicePixelRatio || 1;
-    if (canvas.width !== width * ratio || canvas.height !== height * ratio) { canvas.width = width * ratio; canvas.height = height * ratio; }
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    // Twice the screen resolution: the browser scales it down, which smooths edges.
+    const ratio = 2 * (globalThis.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round((canvas.clientWidth || 640) * ratio));
+    const height = Math.max(1, Math.round((canvas.clientHeight || 420) * ratio));
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     context.clearRect(0, 0, width, height);
     if (!mesh) return;
     const center = mesh.bounds.min.map((value, axis) => (value + mesh.bounds.max[axis]) / 2);
     const span = Math.hypot(...mesh.bounds.min.map((value, axis) => mesh.bounds.max[axis] - value)) || 1;
     const scale = Math.min(width, height) * 0.8 / span * this.zoom;
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    const rotate = (x, y, z) => {
-      x -= center[0]; y -= center[1]; z -= center[2];
-      const rx = cy * x - sy * y, ry = sy * x + cy * y;
-      return [width / 2 + rx * scale, height / 2 - (cp * z - sp * ry) * scale, sp * z + cp * ry];
-    };
-    const faces = [];
-    for (let offset = 0; offset < mesh.vertices.length; offset += 9) {
-      const vertices = [0, 3, 6].map((vertex) => rotate(...mesh.vertices.subarray(offset + vertex, offset + vertex + 3)));
-      faces.push({vertices, depth: vertices.reduce((sum, vertex) => sum + vertex[2], 0)});
+    // View space: x points right, y up and z towards the viewer. A positive
+    // pitch looks at the model from above.
+    const source = mesh.vertices, view = new Float32Array(source.length);
+    for (let offset = 0; offset < source.length; offset += 3) {
+      const x = source[offset] - center[0], y = source[offset + 1] - center[1], z = source[offset + 2] - center[2];
+      const ry = sy * x + cy * y;
+      view[offset] = (cy * x - sy * y) * scale;
+      view[offset + 1] = (cp * z + sp * ry) * scale;
+      view[offset + 2] = (sp * z - cp * ry) * scale;
     }
-    faces.sort((a, b) => a.depth - b.depth);
-    context.lineWidth = 0.4;
-    context.strokeStyle = "#34556d";
-    for (const face of faces) {
-      const [a, b, c] = face.vertices;
-      const normal = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
-      const light = Math.min(72, 44 + Math.sqrt(normal) / 3);
-      context.fillStyle = `hsl(205 45% ${light}%)`;
-      context.beginPath(); context.moveTo(a[0], a[1]); context.lineTo(b[0], b[1]); context.lineTo(c[0], c[1]); context.closePath(); context.fill(); context.stroke();
+    // A depth buffer decides visibility per pixel. Sorting whole triangles
+    // cannot do that for the long, thin triangles OpenSCAD produces.
+    const image = context.createImageData(width, height);
+    const pixels = new Uint32Array(image.data.buffer);
+    const depth = new Float32Array(width * height).fill(-Infinity);
+    for (let offset = 0; offset < view.length; offset += 9) {
+      const ax = width / 2 + view[offset], ay = height / 2 - view[offset + 1], az = view[offset + 2];
+      const bx = width / 2 + view[offset + 3], by = height / 2 - view[offset + 4], bz = view[offset + 5];
+      const dx = width / 2 + view[offset + 6], dy = height / 2 - view[offset + 7], dz = view[offset + 8];
+      const area = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+      if (!area) continue;
+      const left = Math.max(0, Math.ceil(Math.min(ax, bx, dx) - 0.5)), right = Math.min(width - 1, Math.floor(Math.max(ax, bx, dx) - 0.5));
+      const top = Math.max(0, Math.ceil(Math.min(ay, by, dy) - 0.5)), bottom = Math.min(height - 1, Math.floor(Math.max(ay, by, dy) - 0.5));
+      if (left > right || top > bottom) continue;
+      // Brightness follows the surface direction, never the triangle size.
+      const ux = bx - ax, uy = ay - by, uz = bz - az, vx = dx - ax, vy = ay - dy, vz = dz - az;
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const length = Math.hypot(nx, ny, nz) * (nz < 0 ? -1 : 1);
+      nx /= length; ny /= length; nz /= length;
+      const light = 0.38 + 0.62 * Math.max(0, -0.35 * nx + 0.55 * ny + 0.76 * nz);
+      const color = (255 << 24 | Math.round(214 * light) << 16 | Math.round(168 * light) << 8 | Math.round(96 * light)) >>> 0;
+      const stepB = (dy - ay) / area, stepD = -(by - ay) / area, stepZ = stepB * (bz - az) + stepD * (dz - az);
+      for (let y = top; y <= bottom; y += 1) {
+        const px = left + 0.5 - ax, py = y + 0.5 - ay;
+        let b = (px * (dy - ay) - py * (dx - ax)) / area, d = (py * (bx - ax) - px * (by - ay)) / area;
+        let z = az + b * (bz - az) + d * (dz - az);
+        for (let x = left, index = y * width + left; x <= right; x += 1, index += 1, b += stepB, d += stepD, z += stepZ) {
+          if (b >= -1e-6 && d >= -1e-6 && b + d <= 1.000001 && z > depth[index]) { depth[index] = z; pixels[index] = color; }
+        }
+      }
     }
+    context.putImageData(image, 0, 0);
   }
   dispose() {
     for (const [name, handler, options] of this.listeners) this.canvas.removeEventListener(name, handler, options);
