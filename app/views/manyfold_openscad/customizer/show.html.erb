@@ -19,7 +19,7 @@
   <% config = @customizer_config.deep_stringify_keys %>
   <% labels = %w[parameters off_step_hint loading ready no_parameters generating generated cancelled saving saved save_retry save_pending view_file download_manifest reopen] %>
   <% errors = %w[unsupported_browser invalid_parameters unsupported_parameter missing_dependencies unsupported_dependencies empty_geometry render_failed metadata_failed asset_failed timeout source_too_large output_too_large invalid_mesh preview_too_large request_failed invalid_filename] %>
-  <% config["strings"] = labels.to_h { |name| [name, t("manyfold_openscad.#{name}", step: "%{step}")] }.merge(errors.to_h { |name| [name, t("manyfold_openscad.errors.#{name}")] }) %>
+  <% config["strings"] = labels.to_h { |name| [name, I18n.t("manyfold_openscad.#{name}", step: "%{step}")] }.merge(errors.to_h { |name| [name, I18n.t("manyfold_openscad.errors.#{name}")] }) %>
   <script type="application/json" data-openscad-config nonce="<%= content_security_policy_nonce %>"><%= raw json_escape(config.to_json) %></script>
   <div data-openscad-customizer>
     <div data-source-warning class="alert alert-warning" role="alert" hidden>
@@ -40,7 +40,7 @@
       </div>
       <div class="col-lg-7">
         <h2 class="h5"><%= t("manyfold_openscad.preview") %></h2>
-        <canvas data-preview class="openscad-preview border rounded mb-2" width="640" height="420" tabindex="0" role="img" aria-label="<%= t("manyfold_openscad.preview") %>" aria-describedby="openscad-preview-help"></canvas>
+        <canvas data-preview class="openscad-preview border rounded mb-2" width="640" height="420" tabindex="0" role="img" aria-label="<%= I18n.t("manyfold_openscad.preview") %>" aria-describedby="openscad-preview-help"></canvas>
         <p id="openscad-preview-help" class="small text-muted"><%= t("manyfold_openscad.preview_help") %></p>
         <div data-stale class="alert alert-warning" role="status" hidden><%= t("manyfold_openscad.stale") %></div>
         <form data-save-form>
