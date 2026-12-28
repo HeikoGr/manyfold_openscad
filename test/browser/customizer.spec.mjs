@@ -65,9 +65,6 @@ test("simple box renders on opening offline, preserves source, saves and reopens
   const original = await (await page.request.get(`${base}${sourceUrl}`)).json();
   await expect(page.locator("[data-parameters] input")).toHaveCount(3);
   await page.getByLabel("Width in millimetres", {exact: true}).fill("150");
-  await expect(page.locator("[data-stale]")).toBeVisible();
-  await expect(page.locator("[data-download]")).toBeDisabled();
-  await expect(page.locator("[data-save]")).toBeDisabled();
   const generationStart = Date.now();
   await page.locator("[data-generate]").click();
   await expect(page.locator("[data-download]")).toBeEnabled();
@@ -109,15 +106,39 @@ test("simple box renders on opening offline, preserves source, saves and reopens
   await expect(page.locator("[data-download]")).toBeEnabled();
   expect(await downloadBounds(page, info, "box-reopened.stl")).toEqual([150, 80, 40]);
   await page.getByLabel("Width in millimetres", {exact: true}).fill("155");
-  await expect(page.locator("[data-stale]")).toBeVisible();
-  await expect(page.locator("[data-download]")).toBeDisabled();
-  await expect(page.locator("[data-save]")).toBeDisabled();
   await page.locator("[data-reset]").click();
   await expect(page.getByLabel("Width in millimetres", {exact: true})).toHaveValue("100");
-  await expect(page.locator("[data-download]")).toBeDisabled();
+  await expect(page.locator("[data-download]")).toBeEnabled();
+  expect(await downloadBounds(page, info, "box-reset.stl")).toEqual([100, 80, 40]);
   await expect(page.locator("[data-generate]")).toBeEnabled();
   expect(errors).toEqual([]);
   await page.screenshot({path: info.outputPath("customizer.png"), fullPage: true});
+});
+
+test("changed settings regenerate on their own and restart an outdated render", async ({page}, info) => {
+  await page.goto(pagePath("customizerbox"));
+  await expect(page.locator("[data-download]")).toBeEnabled();
+  const width = page.getByLabel("Width in millimetres", {exact: true});
+  // Hold the first live render so that the second change must cancel it.
+  let releaseRender, held = false;
+  const heldRender = new Promise(resolve => { releaseRender = resolve; });
+  await page.route("**/assets/openscad.wasm", async route => {
+    if (held) return route.continue();
+    held = true;
+    await heldRender;
+    return route.abort().catch(() => {});
+  });
+  await width.fill("150");
+  await expect(page.locator("[data-cancel]")).toBeVisible();
+  await expect(width).toBeFocused();
+  await expect(page.locator("[data-stale]")).toBeVisible();
+  await expect(page.locator("[data-download]")).toBeDisabled();
+  await expect(page.locator("[data-save]")).toBeDisabled();
+  await width.fill("160");
+  releaseRender();
+  await expect(page.locator("[data-download]")).toBeEnabled();
+  await expect(width).toBeFocused();
+  expect(await downloadBounds(page, info, "box-live.stl")).toEqual([160, 80, 40]);
 });
 
 test("saved customizer STL opens the host Kiri:Moto slicer", async ({page}, info) => {

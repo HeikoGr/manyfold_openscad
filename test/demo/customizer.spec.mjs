@@ -13,7 +13,11 @@ test.beforeEach(async ({page, context, baseURL}) => {
   context.on("response", response => {
     if (response.status() >= 400) observed.failures.push(`${response.status()} ${response.url()}`);
   });
-  context.on("requestfailed", request => observed.failures.push(`${request.failure()?.errorText} ${request.url()}`));
+  context.on("requestfailed", request => {
+    // Changing a setting stops the outdated render together with its downloads.
+    if (request.failure()?.errorText === "net::ERR_ABORTED") return;
+    observed.failures.push(`${request.failure()?.errorText} ${request.url()}`);
+  });
   context.on("console", message => { if (message.type() === "error") observed.errors.push(message.text()); });
   page.on("pageerror", error => observed.errors.push(error.message));
   await context.route("**/*", route => {
@@ -89,12 +93,6 @@ test("exported Manyfold page renders defaults eagerly and keeps Save variant ine
   await expectPreview(page);
   await screenshot(page, info, "simple-box-default-demo");
   await page.getByLabel("Width in millimetres", {exact: true}).fill("150");
-  await expect(page.locator("[data-stale]")).toBeVisible();
-  await expect(page.locator("[data-download]")).toBeDisabled();
-  await expect(page.locator("[data-save]")).toBeDisabled();
-  await finishPaint(page);
-  await expect(page.locator("[data-download]")).toBeDisabled();
-  await page.locator("[data-generate]").click();
   await expect(page.locator("[data-download]")).toBeEnabled();
   await expect(page.locator("[data-save]")).toBeEnabled();
   const mesh = await downloadMesh(page, info, "box-wide.stl");
@@ -122,12 +120,9 @@ test("exported Manyfold page renders defaults eagerly and keeps Save variant ine
   await screenshot(page, info, "simple-box-demo");
 
   await page.getByLabel("Width in millimetres", {exact: true}).fill("155");
-  await expect(page.locator("[data-stale]")).toBeVisible();
-  await expect(page.locator("[data-download]")).toBeDisabled();
-  await expect(page.locator("[data-save]")).toBeDisabled();
   await page.locator("[data-reset]").click();
   await expect(page.getByLabel("Width in millimetres", {exact: true})).toHaveValue("100");
-  await expect(page.locator("[data-download]")).toBeDisabled();
+  await expect(page.locator("[data-download]")).toBeEnabled();
   expect(await (await page.request.get(url)).json()).toEqual(source);
 
   const beforeNavigation = network.get(page).requests.length;
@@ -160,9 +155,6 @@ test("featureful export renders defaults eagerly and regenerates edited controls
   await expectPreview(page);
   await screenshot(page, info, "featureful-box-default-demo");
   await page.getByLabel("Surface finish", {exact: true}).selectOption({label: "Rough"});
-  await expect(page.locator("[data-stale]")).toBeVisible();
-  await expect(page.locator("[data-download]")).toBeDisabled();
-  await expect(page.locator("[data-save]")).toBeDisabled();
   await page.getByLabel("Add a lid", {exact: true}).check();
   await page.getByLabel("Label text", {exact: true}).fill('quoted "; cube(900); //');
   await page.getByLabel("Position in millimetres 1", {exact: true}).fill("3");
@@ -175,8 +167,6 @@ test("featureful export renders defaults eagerly and regenerates edited controls
   expect(mesh.triangles).toBeGreaterThan(12);
   await screenshot(page, info, "featureful-box-demo");
   await page.getByLabel("Add a lid", {exact: true}).uncheck();
-  await expect(page.locator("[data-stale]")).toBeVisible();
-  await expect(page.locator("[data-download]")).toBeDisabled();
   await page.locator("[data-generate]").click();
   await expect(page.locator("[data-download]")).toBeEnabled();
   const withoutLid = await downloadMesh(page, info, "featureful-box-without-lid.stl");

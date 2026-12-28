@@ -78,8 +78,8 @@ export class CustomizerApp {
     const on = (node, event, action) => { if (node) { node.addEventListener(event, action); this.listeners.push([node, event, action]); } };
     on(this.generate, "click", () => this.generateSTL());
     on(this.form, "submit", (event) => { event.preventDefault(); this.generateSTL(); });
-    on(this.cancel, "click", () => { this.renderer?.cancel(); });
-    on(this.reset, "click", () => { this.state.reset(); this.writeInputs(); this.clearSaved(); this.showError(); this.sync(); });
+    on(this.cancel, "click", () => { clearTimeout(this.liveTimer); this.renderer?.cancel(); });
+    on(this.reset, "click", () => { this.state.reset(); this.writeInputs(); this.clearSaved(); this.showError(); this.sync(); this.scheduleLiveUpdate(); });
     on(this.download, "click", () => this.downloadSTL());
     on(this.saveForm, "submit", (event) => { event.preventDefault(); this.saveVariant(); });
     on(this.acknowledge, "click", () => {
@@ -196,7 +196,7 @@ export class CustomizerApp {
             const value = parameter.options?.length ? parameter.options[fields[0].selectedIndex].value : parameter.type === "boolean" ? fields[0].checked : parameter.type === "vector" ? fields.map((input) => input.value === "" ? NaN : Number(input.value)) : parameter.type === "number" ? (fields[0].value === "" ? NaN : Number(fields[0].value)) : fields[0].value;
             this.state.set(parameter.name, value); fields.forEach((input) => input.setCustomValidity("")); this.showError();
           } catch { field.setCustomValidity(this.t("invalid_parameters")); }
-          this.sync();
+          this.sync(); this.scheduleLiveUpdate();
         });
       }
       groups.get(group).append(wrapper);
@@ -217,18 +217,30 @@ export class CustomizerApp {
     if (this.disposed) return;
     const ready = Boolean(this.state && !this.busy && !this.config.sourceMismatch);
     this.generate.disabled = !ready;
-    this.reset.disabled = !this.state || Boolean(this.busy);
+    // Settings stay editable while generating so that live updates never
+    // take the focus away from the field being edited.
+    const locked = Boolean(this.busy) && this.busy !== "generating";
+    this.reset.disabled = !this.state || locked;
     this.cancel.hidden = this.busy !== "generating";
     this.download.disabled = !this.state?.canUseOutput || Boolean(this.busy);
     if (this.save) this.save.disabled = !this.config.canSave || !this.state?.canUseOutput || Boolean(this.busy);
     if (this.filename) this.filename.disabled = Boolean(this.busy);
-    for (const fields of this.inputs.values()) fields.forEach((field) => { field.disabled = Boolean(this.busy); });
+    for (const fields of this.inputs.values()) fields.forEach((field) => { field.disabled = locked; });
     this.stale.hidden = !this.state?.stale;
     this.root.setAttribute("aria-busy", String(Boolean(this.busy)));
     this.root.classList.toggle("openscad-busy", Boolean(this.busy));
   }
+  // Regenerate shortly after the last change. A render that is still running
+  // belongs to outdated settings, so it is cancelled first.
+  scheduleLiveUpdate() {
+    clearTimeout(this.liveTimer);
+    if (this.disposed) return;
+    if (this.busy === "generating") this.renderer.cancel();
+    this.liveTimer = setTimeout(() => { if (this.form.checkValidity()) this.generateSTL(); }, 500);
+  }
   clearSaved() { this.saved.replaceChildren(); this.saveAttempt = null; }
   async generateSTL() {
+    clearTimeout(this.liveTimer);
     if (this.disposed || this.generate.disabled) return;
     if (!this.form.reportValidity()) { this.showError(new Error("invalid_parameters")); return; }
     this.initialRenderPending = false;
@@ -295,7 +307,7 @@ export class CustomizerApp {
     }
   }
   dispose() {
-    this.disposed = true; this.fetchController.abort(); this.renderer?.dispose(); this.previewMesh?.dispose();
+    this.disposed = true; clearTimeout(this.liveTimer); this.fetchController.abort(); this.renderer?.dispose(); this.previewMesh?.dispose();
     for (const [node, event, action] of this.listeners) node.removeEventListener(event, action);
     for (const [url, timer] of this.downloadURLs || []) { clearTimeout(timer); URL.revokeObjectURL(url); }
     if (this.pendingDelay) { clearTimeout(this.pendingDelay.timer); this.pendingDelay.reject(new Error("cancelled")); }

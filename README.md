@@ -17,11 +17,11 @@ You can also extract the ZIP into `$PLUGINS_PATH/manyfold_openscad/` before rest
 
 ## Customize a model
 
-Open a model's menu and choose **Customize**, then pick a `.scad` file. Its initial STL is generated automatically, ready to preview, download or save. Change its settings and click **Generate STL** to update it. Drag the preview to rotate it, or use the mouse wheel to zoom. **Reset** puts the settings back to the author's defaults.
+Open a model's menu and choose **Customize**, then pick a `.scad` file. Its initial STL is generated automatically, ready to preview, download or save. Change its settings and the preview updates shortly after your last change; **Generate STL** starts it right away. Drag the preview to rotate it, or use the mouse wheel to zoom. **Reset** puts the settings back to the author's defaults.
 
 Choose **Download STL** to keep a local copy, or **Save variant** to add it to the model in Manyfold. Saving requires permission to edit that model and a new filename. Your original SCAD file stays untouched.
 
-If you change a setting, generate again before downloading or saving. You can cancel a slow render and try again. After saving, Manyfold may take a little time to process the new file; the page shows its progress.
+After a change, wait for the new STL before downloading or saving. Changing a setting again restarts a render that is still running, and you can cancel a slow one yourself. After saving, Manyfold may take a little time to process the new file; the page shows its progress.
 
 On Manyfold 0.154.0 or newer, saved STLs offer the host's **Slice for printing** action to users with edit permission. Compatibility checks cover opening the local Kiri:Moto page; slicing and saving machine instructions depend on the host integration.
 
@@ -71,8 +71,8 @@ docker compose exec manyfold bundle exec rails runner /plugins/manyfold_openscad
 
 Open [Manyfold on localhost:3216](http://localhost:3216). The setup creates a local administrator and a library, and the example loader adds two boxes:
 
-- [Simple box](http://localhost:3216/manyfold_openscad/models/openscadbox/customize) — just width, depth and height ([SCAD](test/fixtures/simple_box.scad)).
-- [Featureful box](http://localhost:3216/manyfold_openscad/models/openscadcontrols/customize) — more controls to try ([SCAD](test/fixtures/customizer_box.scad)).
+- [Simple box](http://localhost:3216/manyfold_openscad/models/openscadbox/customize) - just width, depth and height ([SCAD](test/fixtures/simple_box.scad)).
+- [Featureful box](http://localhost:3216/manyfold_openscad/models/openscadcontrols/customize) - more controls to try ([SCAD](test/fixtures/customizer_box.scad)).
 
 The loader leaves existing example files alone. Development data stays in the Docker volume. Set `OPENSCAD_PORT` to use another port, and restart after code changes.
 
